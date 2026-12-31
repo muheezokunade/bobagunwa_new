@@ -78,6 +78,51 @@ The script (`deploy/staging-deploy.sh`) does, in order, and stops before the swi
 
 Record the STAMP the script prints.
 
+## 2a. Updating staging without uploads (GitHub releases)
+
+Every push to `main` runs `.github/workflows/release.yml`: it builds the package with `deploy/build-release.sh`, proves it with `deploy/verify-release.sh` and attaches it to a GitHub Release named `build-<revision>` (the ten newest are kept). The server pulls it with `deploy/staging-update.sh`, which downloads the zip and its `.sha256`, checks the hash, refreshes `~/staging-deploy.sh`, `~/staging-rollback.sh` and itself from that release, then runs the normal deploy with all its safety checks.
+
+**One-time setup**
+
+1. **Read-only token.** GitHub → Settings → Developer settings → Fine-grained tokens → *Generate new token*: repository access *Only select repositories* → `muheezokunade/bobagunwa_new`; permissions → *Contents: Read-only* (nothing else); an expiry date you will remember to renew.
+2. **Store it on the server** (cPanel → Terminal). Type the token when asked; it is not shown and never enters the shell history:
+   ```bash
+   mkdir -p ~/bobagunwa-config && chmod 700 ~/bobagunwa-config
+   read -rsp 'GitHub token: ' T; echo; printf '%s' "$T" > ~/bobagunwa-config/github-token; unset T; chmod 600 ~/bobagunwa-config/github-token
+   ```
+3. **Fetch the update script once** (later releases refresh it automatically):
+   ```bash
+   printf 'Authorization: Bearer %s\n' "$(cat ~/bobagunwa-config/github-token)" > ~/.gh-h && chmod 600 ~/.gh-h
+   curl -fsSL -H @"$HOME/.gh-h" -H 'Accept: application/vnd.github.raw' https://api.github.com/repos/muheezokunade/bobagunwa_new/contents/deploy/staging-update.sh -o ~/staging-update.sh; rm -f ~/.gh-h; chmod 700 ~/staging-update.sh
+   ~/staging-update.sh --download-only
+   ```
+   `--download-only` proves the token, the server's access to `api.github.com` and the checksum without deploying.
+4. **SSH from the maintainer's computer (optional).** cPanel → *SSH Access* → *Manage SSH Keys* → *Import Key* (paste the computer's public key, e.g. `~/.ssh/id_ed25519.pub`) → *Authorize*. On the computer, add to `~/.ssh/config`:
+   ```
+   Host boba-staging
+     HostName <the server name shown in cPanel, e.g. serverXXX.web-hosting.com>
+     Port 21098
+     User <cPanel username>
+   ```
+
+**Each update**
+
+```bash
+ssh boba-staging '~/staging-update.sh'          # or run ~/staging-update.sh in cPanel → Terminal
+```
+
+| Option | Effect |
+|---|---|
+| (none) | deploy the newest build; does nothing if it is already live |
+| `--dry-run` | download and run the deploy dry run only |
+| `--tag build-<revision>` | deploy a particular build (also a quick way back to an earlier one) |
+| `--download-only` | download and check; deploy nothing |
+| `--force` | redeploy even if that build is already live |
+
+The PHP binary defaults to `/opt/alt/php83/usr/bin/php` (override with `BOBA_PHP`). The token is read from its file into a private header file and never printed or passed on a command line. Renew it before it expires; a failed request names the likely cause.
+
+Tested 31 Dec 2026 against a stand-in GitHub API with a real package as an unprivileged user: missing token, token not mode 600, wrong token, bad tag, release without assets and a tampered download were all refused with nothing deployed; download, cached re-download, "already live", first install, dry run and forced redeploy (with snapshot and previous version kept) all worked, the second run using the copy of the script refreshed from the release.
+
 ## 3. Cron (cPanel → Cron Jobs, staging only)
 
 ```

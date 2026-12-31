@@ -1,0 +1,64 @@
+# Builds the Namecheap release package on every push to main, proves it
+# matches the commit (deploy/verify-release.sh) and attaches it to a GitHub
+# Release named build-<revision>. The staging server pulls the newest one with
+# deploy/staging-update.sh, so nobody uploads zips by hand.
+name: Build release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, intl, gd, sodium, pdo_mysql, zip, fileinfo
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the release package
+        run: deploy/build-release.sh
+
+      - name: Verify it matches the commit and holds no secrets
+        run: deploy/verify-release.sh "release/bobagunwa-$(git rev-parse --short=12 HEAD).zip"
+
+      - name: Publish as a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rev=$(git rev-parse --short=12 HEAD)
+          tag="build-$rev"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists"; exit 0
+          fi
+          gh release create "$tag" \
+            "release/bobagunwa-$rev.zip" "release/bobagunwa-$rev.zip.sha256" "release/bobagunwa-$rev.MANIFEST.sha256" \
+            --target "$GITHUB_SHA" --title "Build $rev" \
+            --notes "Automatic build of $GITHUB_SHA, verified by deploy/verify-release.sh. Deploy on staging with ~/staging-update.sh (docs/09-deployment-runbook.md)."
+
+      - name: Keep the ten newest builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName,createdAt --jq '[.[] | select(.tagName | startswith("build-"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' \
+            | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
