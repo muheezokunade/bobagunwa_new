@@ -358,4 +358,10 @@ class DemoFeedbackTest extends TestCase
             ->assertSee('<dialog id="figure-'.$figure->id.'"', false)->assertSee('<strong>full</strong>', false);
         $this->actingAs($this->officer('treasurer'))->get(route('admin.content.create', 'heritage'))->assertForbidden();
     }
+
+    public function test_settings_page_shows_the_web_upload_limits(): void
+    {
+        $this->actingAs($this->officer('system_admin'))->get(route('admin.settings.index'))->assertOk()
+            ->assertSee('uploads: '.ini_get('upload_max_filesize').' per file, '.ini_get('post_max_size').' per form');
+    }
 }

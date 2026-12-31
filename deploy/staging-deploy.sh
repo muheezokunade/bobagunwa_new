@@ -12,6 +12,7 @@
 #                       (default ~/bobagunwa-config, mode 700)
 #   BOBA_DEPLOY_LOGS    where snapshots and logs go (default ~/bobagunwa-deploy-logs)
 #   BOBA_DRY_RUN=1      stop after the preflight and migrations check, without switching
+#   (optional) $BOBA_CONFIG_DIR/user.ini is copied to public/.user.ini: PHP limits for this site only
 #   BOBA_WEB_PHP_OK=1   only if the domain's web PHP is set to 8.3 elsewhere (MultiPHP / PHP Selector);
 #                       otherwise the protection snippet must carry the PHP 8.3 handler block, because
 #                       on Namecheap (CloudLinux, no per-domain selector) web requests default to PHP 8.1
@@ -128,6 +129,14 @@ log "Migrated; integrity triggers and ledger verified (caches are built after th
   echo "# --- end staging protection ---"; echo
   cat "$REL/public/.htaccess"; } > "$REL/public/.htaccess.new" && mv "$REL/public/.htaccess.new" "$REL/public/.htaccess"
 log "Protection rules placed at the top of public/.htaccess"
+# PHP settings for the staging site only (upload limits for application documents
+# and receipts). On Namecheap the "Select PHP Version" options apply to the whole
+# account, WordPress included, so the limits live in public/.user.ini instead.
+# .htaccess already refuses to serve dot-files and *.ini.
+if [ -f "$CONFIG/user.ini" ]; then
+  cp "$CONFIG/user.ini" "$REL/public/.user.ini"
+  log "PHP settings for this site copied from $CONFIG/user.ini to public/.user.ini"
+fi
 # The web server (LiteSpeed) reads static files and .htaccess as another user
 # (`nobody`); with umask 027 everything would be unreadable and every page a
 # 404 (seen on Namecheap 16 and 18 Nov 2026). 711 lets it pass through the app
